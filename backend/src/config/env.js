@@ -5,6 +5,7 @@
  */
 require("dotenv").config();
 const { auditDeliveryMode } = require("../outbox/policy");
+const { loadAuditQueryConfig } = require("./auditQuery");
 
 /**
  * JWT secret used to sign and verify access tokens.
@@ -32,4 +33,5 @@ module.exports = {
   mongoUri: process.env.MONGO_URI || "mongodb://127.0.0.1:27017/worksphere",
   port: process.env.PORT || 5000,
   auditDeliveryMode: auditDeliveryMode(),
+  auditQuery: loadAuditQueryConfig(),
 };

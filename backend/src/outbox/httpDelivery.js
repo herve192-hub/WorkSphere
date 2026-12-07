@@ -1,6 +1,7 @@
 const jwt = require("jsonwebtoken");
 const { validateAuditEnvelope } = require("../contracts/auditEvent");
 const { ISSUER, AUDIENCE, MAX_TOKEN_AGE_SECONDS, MAX_RETRY_AFTER_MS } = require("../contracts/auditService");
+const { auditServiceOrigin: deliveryOrigin, auditServiceKey: producerKey } = require("../services/auditHttpConfig");
 
 const DELIVERY_TIMEOUT_MS = 8000;
 const MAX_RESPONSE_BYTES = 4096;
@@ -12,22 +13,6 @@ class AuditHttpDeliveryError extends Error {
   }
 }
 const failure = (code, retryAfterMs) => new AuditHttpDeliveryError(code, retryAfterMs);
-
-/** Configuration only: callers never choose an origin, path, or redirect target. */
-function deliveryOrigin(input) {
-  let url;
-  try { url = new URL(input); } catch { throw new TypeError("AUDIT_SERVICE_URL must be an absolute HTTP(S) origin."); }
-  if (typeof input !== "string" || input !== input.trim() || !["http:", "https:"].includes(url.protocol) ||
-      url.username || url.password || url.pathname !== "/" || url.search || url.hash)
-    throw new TypeError("AUDIT_SERVICE_URL must be an HTTP(S) origin without credentials, path, query, or fragment.");
-  return url.origin;
-}
-
-function producerKey(key) {
-  if (typeof key !== "string" || Buffer.byteLength(key) < 32 || /^replace-/i.test(key))
-    throw new TypeError("Audit producer credentials must be random secrets of at least 32 bytes.");
-  return key;
-}
 
 function retryDelay(value) {
   if (!value) return undefined;

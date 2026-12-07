@@ -866,8 +866,11 @@ asynchronous audit delivery are implemented. Iteration 3 adds
 including signed service calls, shared request limits, and graceful shutdown.
 The worker supports opt-in authenticated HTTP delivery with validated
 acknowledgments, bounded requests, and durable retries; Compose retains local
-delivery until cutover. API query forwarding, independent deployment, and private
-datastore cutover follow in separate PRs.
+delivery until cutover. The API also supports opt-in authenticated
+[audit query forwarding](docs/audit-service.md#api-query-forwarding), preserving
+browser paths and live session/role checks with bounded requests and sanitized
+dependency failures. Independent deployment and verified retained-history/private
+datastore cutover follow in a separate PR.
 
 ### Auth Service
 

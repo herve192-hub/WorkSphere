@@ -98,9 +98,10 @@ backoff. Waiting happens through stored `availableAt`, leaving other streams and
 producers eligible; there is no sleeping inside a claim or transaction.
 
 **This is opt-in infrastructure for the next cutover PRs.** Compose still runs
-local delivery, and browser queries still read the monolith's history. Do not
+local delivery and queries by default. The API can separately opt into
+[authenticated query forwarding](audit-service.md#api-query-forwarding). Do not
 switch an existing deployment to a fresh Audit database until retained history and
-delivery identities are migrated/verified and API query forwarding is available.
+delivery identities are migrated/verified and API query forwarding is configured.
 Reverting worker transport alone is not a cross-database rollback plan.
 
 ## Claims, stream ordering, and leases

@@ -84,7 +84,15 @@ outages, lost responses, deadlines, redirects, retry hints, conflicts, competing
 workers, crash recovery, and active-request shutdown. Container smoke launches the
 actual HTTP worker for both producers against another disposable producer database
 and verifies that it creates no local Audit history. Compose remains on local
-delivery until query forwarding and retained-history cutover are ready.
+delivery until retained-history/deployment cutover is ready.
+Query-forwarding tests launch an API and private Audit runtime against separately
+scoped databases. They verify compatible filters/pagination, live session and role
+checks, API-only identity assertions, no browser credential forwarding or local
+history initialization/fallback, dependency outages with continued business writes,
+restart recovery, response projections, redirects, decoded-body limits/deadlines,
+and cancellation when the browser disconnects. The new test file is discovered by
+the existing integration job. Compose/browser workflows keep local queries until
+the controlled cutover.
 Browser regressions stop/restart the isolated stack's actual worker and observe
 automatic history refresh after successful outage-time writes in all browsers.
 Only the verification harness supplies `WORKSPHERE_E2E_AUDIT_WORKER`; process control
