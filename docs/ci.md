@@ -337,10 +337,28 @@ MongoDB stays on the 7.0 release line, using the official `7.0.45-jammy` image
 as its checksum-pinned base. Its bundled helper components are patched too:
 OpenSSL `libssl3=3.0.2-0ubuntu1.31`, compatible `js-yaml 3.15.2`, and `gosu 1.19`
 plus database tools `100.19.1` rebuilt with Go `1.26.10`. Database tools also use
-`golang.org/x/net v0.60.0`. Source archives and the Go builder have fixed
+`golang.org/x/net v0.62.0`. Source archives and the Go builder have fixed
 checksums/digests; module downloads are checked against upstream Go checksums.
 The database tools retain the upstream Kerberos build tags. Build dependencies
 and source archives stay in the builder stage.
+
+The MongoDB runtime also pins `apt` and `libapt-pkg6.0` to
+`2.4.15ubuntu0.1` for [CVE-2026-109518](https://ubuntu.com/security/CVE-2026-109518)
+and `libbrotli1` to `1.0.9-2ubuntu0.1` for
+[CVE-2026-111497](https://ubuntu.com/security/CVE-2026-111497). Availability is
+verified in the pinned base image after refreshing Ubuntu's signed Jammy indexes.
+APT retries are disabled while installing the APT fix because the old client's
+hard-link vulnerability requires retries. The retained package manager is patched
+alongside its runtime libraries, with exact releases rather than a blanket upgrade.
+
+`x/net v0.62.0` addresses
+[CVE-2026-78661 / GO-2026-6860](https://pkg.go.dev/vuln/GO-2026-6860). The version,
+Go compatibility, and module/archive checksums were verified with the official Go
+proxy and checksum database. All eight database tools are rebuilt; the build checks
+each binary's embedded `x/net` version before copying it into the runtime. A source
+or checksum edit alone does not establish which version a shipped executable uses.
+Trivy still scans every shipped binary, and the disposable container checks exercise
+the tools and a real backup/restore round trip.
 
 Ubuntu's signed Jammy indexes also replace superseded security packages: the
 former `libssl3=3.0.2-0ubuntu1.30` pin no longer resolves. The replacement was

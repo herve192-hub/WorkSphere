@@ -17,28 +17,36 @@ WORKDIR /src/gosu
 RUN CGO_ENABLED=0 go build -mod=readonly -trimpath -ldflags='-s -w' -o /out/gosu .
 
 WORKDIR /src/tools
-# Update only the affected vendored module. Go verifies these upstream sumdb
-# checksums; all other sources remain covered by the release archive checksum.
-RUN go mod edit -require=golang.org/x/net@v0.60.0 \
+# x/net 0.62.0 fixes CVE-2026-78661 in every shipped database tool. Go verifies
+# these upstream sumdb checksums; other sources retain the release archive checksum.
+RUN go mod edit -require=golang.org/x/net@v0.62.0 \
     && printf '%s\n' \
-      'golang.org/x/net v0.60.0 h1:79p50tfZlm0J9YfoDsSi639qSXNGVwEzOPLCxM2FsYU=' \
-      'golang.org/x/net v0.60.0/go.mod h1:2DA/G1UfVbCpQPeWTmMPGY7Cs2PkBkwu743bVX5PIVg=' >> go.sum \
-    && go mod download golang.org/x/net@v0.60.0 \
+      'golang.org/x/net v0.62.0 h1:18ELalfM5+XNRwzM2nYqXsZQ9ByS1uhj2O/U7+5jqRY=' \
+      'golang.org/x/net v0.62.0/go.mod h1:WgDCOTH8iwtB66T4/GfI94AHo/hhdb7Hah9NDseQfiI=' >> go.sum \
+    && go mod download golang.org/x/net@v0.62.0 \
     && rm -rf vendor/golang.org/x/net \
-    && cp -a /go/pkg/mod/golang.org/x/net@v0.60.0 vendor/golang.org/x/net \
-    && sed -i 's|golang.org/x/net v0.59.0|golang.org/x/net v0.60.0|' vendor/modules.txt
+    && cp -a /go/pkg/mod/golang.org/x/net@v0.62.0 vendor/golang.org/x/net \
+    && sed -i 's|golang.org/x/net v0.59.0|golang.org/x/net v0.62.0|' vendor/modules.txt
+# Check each binary's embedded dependency metadata before copying it to runtime.
 RUN set -eu; \
     for tool in bsondump mongodump mongoexport mongofiles mongoimport mongorestore mongostat mongotop; do \
       go build -mod=vendor -trimpath -buildmode=pie -tags=gssapi,failpoints \
         -ldflags='-s -w -X main.VersionStr=100.19.1 -X main.GitCommit=9348e032419d906e40966f477278cce647b9b1eb' \
         -o "/out/$tool" "./$tool/main"; \
+      go version -m "/out/$tool" \
+        | grep -Eq '^[[:space:]]*dep[[:space:]]+golang[.]org/x/net[[:space:]]+v0[.]62[.]0([[:space:]]|$)'; \
     done
 
 FROM mongo:7.0.45-jammy@sha256:6200825c6ed5de8cd5df71403c3e73af6621c1479a0b35ac0c206047d8e418c4
-# Jammy's live indexes replace superseded security releases. Review this exact
-# pin against signed APT metadata and validate fresh builds before merging.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libssl3=3.0.2-0ubuntu1.31 \
+# Jammy's live indexes replace superseded security releases. Review these exact
+# pins against signed APT metadata and validate fresh builds before merging.
+# Disable retries while bootstrapping the APT fix for CVE-2026-109518.
+RUN apt-get -o Acquire::Retries=0 update \
+    && apt-get -o Acquire::Retries=0 install -y --no-install-recommends \
+      apt=2.4.15ubuntu0.1 \
+      libapt-pkg6.0=2.4.15ubuntu0.1 \
+      libbrotli1=1.0.9-2ubuntu0.1 \
+      libssl3=3.0.2-0ubuntu1.31 \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o mongodb -g mongodb /home/mongodb
 ENV HOME=/home/mongodb \
