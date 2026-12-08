@@ -3,6 +3,7 @@ module.exports = {
   ...require("./service"),
   ...require("./consumer"),
   createAuditReader: require("./reader").createAuditReader,
+  createAuditHistoryMigration: require("./migration").createAuditHistoryMigration,
   async initialize() {
     // Remote readers need no local history model/indexes or Audit DB credentials.
     // Producer outboxes are initialized separately by their owning domains.

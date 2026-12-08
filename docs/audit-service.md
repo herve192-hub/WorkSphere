@@ -2,8 +2,9 @@
 
 Iteration 3 provides an explicit Audit database boundary and an independently
 runnable private HTTP service. The worker supports opt-in authenticated HTTP
-delivery and the API supports opt-in authenticated query forwarding. Existing
-Compose deployment still uses local adapters. Deployment/history cutover follows in
+delivery and the API supports authenticated query forwarding. Compose deploys the
+private runtime and authenticated datastore after a retained-history startup gate.
+Existing deployments follow [the cutover runbook](audit-cutover.md) and
 [the migration plan](microservices-migration.md).
 
 ## Start and configure the private runtime
@@ -19,12 +20,12 @@ npm run audit:service
 The production API image also contains this entry point and its production
 dependencies. Start it with `node scripts/audit-service.js`; npm is deliberately
 absent from the final image. This PR tests that command inside the disposable
-container stack but does not yet add a deployed Compose Audit service.
+container stack and also verifies the deployed Compose receiver and query path.
 
 | Variable | Contract |
 | --- | --- |
 | `AUDIT_MONGO_URI` | Required MongoDB URI selecting Audit's database; there is no fallback to `MONGO_URI`. Use a replica set or sharded cluster and credentials scoped to the Audit database. |
-| `AUDIT_SERVICE_KEYS` | Required JSON object containing exactly `employees`, `identity`, and `api` secrets. Each must contain at least 32 bytes; use independently generated random values. Duplicate values, template placeholders, and reuse of a supplied `JWT_ACCESS_SECRET` are rejected. |
+| `AUDIT_SERVICE_KEYS` | Optional JSON object containing exactly `employees`, `identity`, and `api` secrets. If absent, configure `AUDIT_EMPLOYEES_KEY`, `AUDIT_IDENTITY_KEY`, and `AUDIT_API_KEY` instead. Each must contain at least 32 bytes. Duplicate values, placeholders, and reuse of a supplied `JWT_ACCESS_SECRET` are rejected; invalid supplied JSON never falls back. |
 | `AUDIT_HOST` | Literal bind IP, default `127.0.0.1`. Bind a container interface only within a private deployment network. |
 | `AUDIT_PORT` | Default `5001`; port `0` selects an ephemeral port for isolated tests. The ready log includes the actual port. |
 
@@ -129,11 +130,11 @@ the shared API error envelope. They do not masquerade as browser session failure
 Remote content, credentials, URLs, and native transport errors never enter the
 API error handler or its logs.
 
-**Forwarding remains opt-in.** Compose and browser CI still use local queries.
-Before changing an existing deployment, preserve and verify retained history and
-delivery identities in the destination, then coordinate producer delivery and
-query routing. A fresh database or a query flag alone is not a migration or
-rollback plan. The controlled deployment/history cutover is the next PR.
+Compose and browser CI enable HTTP queries and delivery with per-runtime credentials.
+Standalone npm processes retain their local defaults. Existing deployments must
+complete [offline copy and verification](audit-cutover.md) before activation; the
+startup gate refuses retained history without a valid checkpoint. Rollback requires
+the verified reverse copy, preserving post-cutover records and delivery identities.
 
 ## Request limits and shutdown
 
@@ -230,15 +231,15 @@ check legacy/anonymous events, query contracts, hidden fields, and replay after
 reconnecting while the API's default connection stays disconnected. CI discovers
 the test automatically in the integration suite. No credentials or exports enter Git.
 
-Production datastore separation remains a later PR. Existing history and its
-delivery metadata must move together under a verified cutover plan before query
-traffic switches. Event counts alone are insufficient: preserve history IDs,
-fingerprints, delivery identities, and legacy records, and verify safe replay.
-Producer outboxes and sequence counters stay with their business domains.
+Compose now isolates the authenticated Audit datastore from API/worker networks.
+The Audit service cannot reach business storage, and its credential has no rights
+outside the Audit database. Full-record migration/checkpoint verification retains
+IDs, fingerprints, delivery identities, BSON types, and legacy data before query
+traffic switches. Producer outboxes/counters stay with their business domains.
 
 `AUDIT_DELIVERY_MODE=sync` still requires one client/transaction for business state,
 outbox intent, and immediate history. It cannot serve as a cross-database or
 cross-service atomic rollback path. HTTP worker configuration therefore requires
 `AUDIT_DELIVERY_MODE=async`; keep the API in async mode as well during a remote
-rollout. Production cutover still needs coordinated deployment and verified history
-migration before switching the existing local adapters.
+rollout. Follow the [cutover and reverse-copy rollback procedures](audit-cutover.md)
+before switching an existing deployment between these adapters.

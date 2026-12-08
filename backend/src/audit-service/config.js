@@ -19,7 +19,10 @@ function loadAuditServiceConfig(input = process.env) {
   if (typeof mongoUri !== "string" || !/^mongodb(?:\+srv)?:\/\/\S+$/.test(mongoUri))
     throw new Error("AUDIT_MONGO_URI is required.");
   let parsed;
-  try { parsed = JSON.parse(input.AUDIT_SERVICE_KEYS); }
+  // Compose maps only the caller keys each runtime needs. Keep the explicit JSON
+  // contract for standalone deployments; malformed supplied JSON never falls back.
+  try { parsed = input.AUDIT_SERVICE_KEYS === undefined ? { employees: input.AUDIT_EMPLOYEES_KEY,
+    identity: input.AUDIT_IDENTITY_KEY, api: input.AUDIT_API_KEY } : JSON.parse(input.AUDIT_SERVICE_KEYS); }
   catch { throw new Error("AUDIT_SERVICE_KEYS must be a JSON object."); }
   const keys = validateServiceKeys(parsed, input.JWT_ACCESS_SECRET);
   const host = input.AUDIT_HOST ?? "127.0.0.1";

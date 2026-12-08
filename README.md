@@ -22,7 +22,7 @@ before installing dependencies.
 ```sh
 cd backend
 npm ci
-cp .env.example .env
+cp -n .env.example .env
 # Set JWT_ACCESS_SECRET to a random secret (at least 32 characters).
 # Generate one with: node -e "console.log(require('crypto').randomBytes(48).toString('hex'))"
 npm start
@@ -43,12 +43,16 @@ Start the frontend in another terminal:
 ```sh
 cd frontend
 npm ci
-cp .env.example .env
+cp -n .env.example .env
 npm start
 ```
 
 Open http://localhost:3000. Alternatively, after configuring `backend/.env`, run
-`docker compose up --build` from the repository root to start MongoDB, API, audit worker, and web.
+`docker compose --env-file backend/.env up --build` from the repository root starts
+the business/Audit databases, private Audit service, API, worker, and web.
+New checkouts can generate the private configuration with
+`node backend/scripts/create-compose-env.js`; existing deployments must follow
+[retained-history cutover](docs/audit-cutover.md) before switching.
 The compose configuration is for local development.
 
 ### Current source layout
@@ -359,14 +363,16 @@ transaction. If intent cannot be saved, the associated change rolls back. A
 dedicated worker delivers history asynchronously, targeting visibility within ten
 seconds during normal operation. Receiver outages defer history while business
 writes continue; the history page refreshes automatically. Explicit
-`AUDIT_DELIVERY_MODE=sync` restores immediate transactional history as a rollback mode.
+`AUDIT_DELIVERY_MODE=sync` remains available only for colocated standalone history;
+private deployment rollback requires the verified reverse-copy procedure.
 Employee numbers are allocated separately so failed creates still leave gaps.
 This requires a replica set or sharded cluster; Compose configures single-node
 `rs0` for development and CI. The audit API provides no event editing/deletion.
 History begins with new application activity; existing records are not backfilled
 with invented events. Manual database changes, seeds, migrations, and role
-provisioning do not create application audit events. Independent Audit Service
-deployment remains planned; see [audit subsystem](#persistent-audit-subsystem).
+provisioning do not create application audit events. Compose deploys Audit with
+private HTTP calls and its own authenticated datastore; see
+[cutover and rollback](docs/audit-cutover.md).
 Delivery health, replay, retention, and rollback are documented in the
 [audit delivery runbook](docs/audit-delivery.md).
 
@@ -409,7 +415,8 @@ individual functions and third-party dependencies appear inside its diagram.
 | Logs, request IDs, and health probes | Current / planned | [Observability](#observability) |
 | Application security and configuration | Current / planned | [Security](#security), [Environment variables](#environment-variables) |
 | Distributed runtime | Planned | [Target distributed system](#target-distributed-system) |
-| Auth, Employee, Audit, and Gateway services | Planned | [Microservices](#microservices) |
+| Independent Audit deployment | Current | [Cutover and rollback](docs/audit-cutover.md) |
+| Auth, Employee, and Gateway services | Planned | [Microservices](#microservices) |
 | Dashboard analytics | Planned | [Dashboard](#dashboard) |
 | OpenAPI contract and Swagger UI | Current | [API documentation](#api-documentation) |
 | AWS and Terraform modules | Planned | [AWS deployment](#aws-deployment-architecture), [Infrastructure as code](#infrastructure-as-code) |
@@ -421,10 +428,12 @@ individual functions and third-party dependencies appear inside its diagram.
 
 ### Current application system
 
-One Express process hosts the authentication, employee, and audit modules. All collections
-share the configured MongoDB database. A dedicated audit worker owns a separate
-MongoDB client for asynchronous delivery. Browser requests go directly to the API;
-the current Nginx configuration serves the frontend and its client-side routes.
+The API hosts authentication, employee operations, and browser audit authorization.
+Business state and durable intent share the original database. The worker delivers
+events to a separate private Audit process over authenticated HTTP, and authorized
+history reads are forwarded there. Audit owns an authenticated MongoDB database on
+an isolated network. The API/worker cannot connect to that database, and Audit cannot
+connect to business storage. Browser paths and Nginx SPA routing remain stable.
 
 ```mermaid
 flowchart LR
@@ -434,31 +443,29 @@ flowchart LR
     subgraph Modules["One API process"]
         Auth["Authentication module"]
         Employees["Employee domain module"]
-        Audit["Persistent audit module"]
+        Audit["Audit authorization and query forwarder"]
     end
     API --> Auth
     API --> Employees
     API --> Audit
     Auth -->|"Transactional intent"| IdentityOutbox[("identity_audit_outbox")]
     Employees -->|"Transactional intent"| EmployeeOutbox[("employee_audit_outbox")]
-    Auth -.->|"Explicit sync rollback"| Audit
-    Employees -.->|"Explicit sync rollback"| Audit
-    IdentityOutbox --> Worker["Dedicated audit worker and idempotent receiver"]
+    IdentityOutbox --> Worker["Dedicated delivery worker"]
     EmployeeOutbox --> Worker
-    Worker --> History
+    Worker -->|"Signed producer calls"| Receiver["Private Audit HTTP service"]
     Auth --> Accounts[("accounts")]
     Auth --> Sessions[("sessions")]
     Employees --> Directory[("users: employee records")]
     Employees --> Counters[("counters")]
-    Audit --> History[("auditevents")]
-    subgraph Mongo["One MongoDB database"]
+    Audit -->|"Signed authorized queries"| Receiver
+    Receiver --> History[("Private Audit database: auditevents and delivery identities")]
+    subgraph Mongo["Business MongoDB database"]
         IdentityOutbox
         EmployeeOutbox
         Accounts
         Sessions
         Directory
         Counters
-        History
     end
 ```
 
@@ -646,8 +653,8 @@ flowchart TD
 
 #### Persistent audit subsystem
 
-Producer outboxes and the delivery worker persist `AuditEvent` history in the
-current shared MongoDB database. Business changes commit with versioned intent;
+Producer outboxes remain in the business database; the HTTP worker persists
+history through the independent Audit service. Business changes commit with intent;
 delivery uses leases, bounded retries, and immutable event identities to recover
 without duplicate history. Only supported employee fields enter change records.
 Actor identity and resource labels are snapshots, independent of later document
@@ -667,11 +674,12 @@ flowchart TD
     Intent -.->|Failure| Rollback
     Failed["Credential check fails"] --> Anonymous["Enqueue AUTH_LOGIN_FAILED without credentials or verified actor"]
     Readers["ADMIN or HR_MANAGER"] --> Query["Filter/paginate GET /api/v1/audit or read /:id"]
-    Query --> Store[("auditevents")]
+    Query --> Forward["Signed API assertion of live authorized identity"]
+    Forward --> Store[("Private Audit database: auditevents")]
     Intent --> Outbox[("Producer outboxes")]
     Anonymous --> Outbox
     Outbox --> Worker["Worker claims committed envelopes with expiring leases"]
-    Worker --> Event["Validate and deduplicate producer/event ID"]
+    Worker --> Event["Private HTTP receiver: authenticate, validate, deduplicate"]
     Event --> Store
     Store --> Ack["Acknowledge durable history; retain delivery identity"]
     Ack --> Outbox
@@ -855,22 +863,21 @@ These principles guide the planned service extraction:
 
 ## Microservices
 
-These are **planned deployment boundaries**. Auth and employee functionality
-currently run as modules in `backend/`. Audit has an independently runnable private
-HTTP service; an independent gateway and production service cutover remain planned.
+Auth and employee functionality currently run as modules in `backend/`. Compose
+deploys Audit independently with scoped credentials and private HTTP. An independent
+gateway, Auth/Employee extraction, and cloud deployment remain planned.
 
 The [incremental migration plan](docs/microservices-migration.md) tracks the
 iterations. Domain entry points, shared MongoDB coordination, and durable
 asynchronous audit delivery are implemented. Iteration 3 adds
 [explicit Audit database boundaries and the private HTTP runtime](docs/audit-service.md),
 including signed service calls, shared request limits, and graceful shutdown.
-The worker supports opt-in authenticated HTTP delivery with validated
-acknowledgments, bounded requests, and durable retries; Compose retains local
-delivery until cutover. The API also supports opt-in authenticated
+The worker supports authenticated HTTP delivery with validated acknowledgments,
+bounded requests, and durable retries. Compose also enables
 [audit query forwarding](docs/audit-service.md#api-query-forwarding), preserving
 browser paths and live session/role checks with bounded requests and sanitized
-dependency failures. Independent deployment and verified retained-history/private
-datastore cutover follow in a separate PR.
+dependency failures. A verified history-copy gate protects existing deployments;
+see [private datastore cutover and rollback](docs/audit-cutover.md).
 
 ### Auth Service
 
@@ -968,18 +975,19 @@ GET /api/v1/employees?page=1&limit=20&department=Engineering&status=ACTIVE&sortB
 
 ### Audit Service
 
-Independent Audit Service deployment remains planned. The current API already
-stores persistent activity through its [audit module](#persistent-audit-subsystem).
-Extracting it will need durable event delivery, such as a transactional outbox,
-to preserve the current atomic recording guarantee.
+Compose independently deploys Audit with private storage and verified migration.
+The API records durable intent through producer-owned transactional outboxes;
+the HTTP worker delivers it to Audit without cross-database transactions.
+The migration gate preserves legacy history and delivery identities before
+switching browser reads. See [the operational runbook](docs/audit-cutover.md).
 
 ```mermaid
 flowchart TD
-    Auth["Auth Service: security events"] --> Ingest["Planned event ingestion"]
-    Employees["Employee Service: change events"] --> Ingest
+    Auth["Identity outbox: security events"] --> Ingest["Authenticated HTTP ingestion"]
+    Employees["Employee outbox: change events"] --> Ingest
     Ingest --> Validate["Validate actor, action, target, timestamp, and metadata"]
     Validate --> Store[("Audit DB: append-oriented records")]
-    Gateway["API Gateway: audit queries"] --> Authorize["Authorize audit-history access"]
+    Gateway["Browser API: audit queries"] --> Authorize["Verify live session and role; sign API assertion"]
     Authorize --> Query["Filter and paginate audit records"]
     Query --> Store
     Store --> Response["Authorized history response"]
@@ -1495,14 +1503,17 @@ Update the values required for your environment.
 The implemented local stack starts from the repository root:
 
 ```bash
-docker compose up --build
+node backend/scripts/create-compose-env.js
+docker compose --env-file backend/.env up --build --wait
 ```
 
-This starts MongoDB as a single-node `rs0` replica set, the Express API, and the
-Nginx-served React frontend. Compose waits for a writable MongoDB primary and API
-readiness in that order. The existing named volume is retained; replica-set
-initialization runs only when needed. Configure a strong
-`JWT_ACCESS_SECRET` in `backend/.env` before starting.
+The configuration helper creates a private file only when it is absent. Preserve
+existing configuration and volumes; add the new fields and follow the
+[offline migration runbook](docs/audit-cutover.md) for retained history.
+Compose starts business `rs0` and authenticated private `audit-rs` replica sets,
+checks the migration checkpoint, then starts Audit, API, the HTTP worker, and web.
+Separate data volumes and credentials are retained across restarts. The startup
+gate refuses to switch retained history without a verified copy.
 
 When running the backend against your own MongoDB, use a replica set or sharded
 cluster. API startup reports this requirement for standalone MongoDB, which
@@ -1514,10 +1525,14 @@ development and CI; production needs its own secured database configuration.
 
 ```mermaid
 flowchart TD
-    Configure["Configure backend/.env and frontend API build URL"] --> Compose["docker compose up --build"]
+    Configure["Configure private backend/.env"] --> Compose["docker compose --env-file backend/.env up --build"]
     Compose --> Mongo["Start mongo service"]
     Mongo --> Ping{"Replica set initialized with writable primary?"}
-    Ping -->|Yes| API["Start api service"]
+    Compose --> Private["Start authenticated Audit database"]
+    Ping -->|Yes| Gate["Verify retained-history checkpoint or empty bootstrap"]
+    Private --> Gate
+    Gate --> Audit["Start private Audit HTTP service"]
+    Audit --> API["Start api and HTTP worker"]
     API --> Ready{"/health/ready returns 200?"}
     Ready -->|Yes| Web["Start web service"]
     Web --> Browser["Open localhost:3000"]
@@ -1525,19 +1540,19 @@ flowchart TD
     Volume --> Mongo
 ```
 
-The planned distributed stack will add the gateway and separate Auth, Employee,
-and Audit services described in [Microservices](#microservices).
+The planned distributed stack will add the gateway and separate Auth/Employee
+services described in [Microservices](#microservices).
 
 Stop the environment with:
 
 ```bash
-docker compose down
+docker compose --env-file backend/.env down
 ```
 
-Remove local volumes when a complete reset is required:
+For an intentional complete reset of disposable development data only:
 
 ```bash
-docker compose down -v
+docker compose --env-file backend/.env down -v
 ```
 
 ---

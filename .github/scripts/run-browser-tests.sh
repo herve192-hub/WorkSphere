@@ -65,4 +65,5 @@ docker run --rm --init --name "$runner_name" --network host --ipc host \
   --env PLAYWRIGHT_BROWSERS_PATH=/ms-playwright --env CI \
   --env WORKSPHERE_E2E_BASE_URL --env WORKSPHERE_E2E_API_URL --env WORKSPHERE_E2E_BROWSER \
   --env WORKSPHERE_E2E_AUDIT_WORKER \
+  --env WORKSPHERE_E2E_AUDIT_SERVICE \
   "$playwright_image" /opt/worksphere-node/bin/npm run test:e2e:run -- --project="${WORKSPHERE_E2E_BROWSER:-chromium}"
