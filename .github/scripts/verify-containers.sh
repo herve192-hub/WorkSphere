@@ -24,6 +24,14 @@ docker info --format '{{.ServerVersion}}' >/dev/null
 project_name="worksphere-ci-$$-${RANDOM}-${RANDOM}"
 WORKSPHERE_CI_JWT_ACCESS_SECRET="$(openssl rand -hex 48)"
 export WORKSPHERE_CI_JWT_ACCESS_SECRET
+# Compose interpolates the base file before merging CI overrides. Supply fresh
+# per-runtime credentials without reading an application's real environment file.
+JWT_ACCESS_SECRET="$WORKSPHERE_CI_JWT_ACCESS_SECRET"
+export JWT_ACCESS_SECRET
+for worksphere_secret_name in AUDIT_EMPLOYEES_KEY AUDIT_IDENTITY_KEY AUDIT_API_KEY AUDIT_DB_ROOT_PASSWORD AUDIT_DB_PASSWORD AUDIT_MIGRATION_PASSWORD AUDIT_DB_REPLICA_KEY; do
+  printf -v "$worksphere_secret_name" '%s' "$(openssl rand -hex 48)"
+  export "$worksphere_secret_name"
+done
 
 compose=(
   docker compose --ansi never
@@ -62,6 +70,7 @@ cleanup() {
     if (( status == 0 )); then status=1; fi
   fi
   unset WORKSPHERE_CI_JWT_ACCESS_SECRET
+  unset JWT_ACCESS_SECRET AUDIT_EMPLOYEES_KEY AUDIT_IDENTITY_KEY AUDIT_API_KEY AUDIT_DB_ROOT_PASSWORD AUDIT_DB_PASSWORD AUDIT_MIGRATION_PASSWORD AUDIT_DB_REPLICA_KEY
   exit "$status"
 }
 
@@ -72,6 +81,11 @@ trap 'exit 143' TERM
 printf 'Verifying containers in isolated project %s\n' "$project_name"
 "${compose[@]}" config --quiet
 "${compose[@]}" build --pull
+# Exercise retained-history cutover across the actual independent replica sets
+# before any API, worker, or receiver can write. The fixture leaves verified history.
+"${compose[@]}" up --detach --wait --wait-timeout 180 --no-build mongo audit-mongo
+"${compose[@]}" run --rm -T --no-deps audit-cutover-check node --input-type=module - \
+  < "$script_dir/audit-migration-smoke.mjs"
 "${compose[@]}" up --detach --wait --wait-timeout 180 --no-build
 
 "${compose[@]}" exec -T mongo bash -s < "$script_dir/check-mongo-runtime.sh"
@@ -93,6 +107,17 @@ node_version="$(tr -d '[:space:]' < "$repo_root/.nvmrc")"
 "${compose[@]}" exec -T api node --input-type=module - \
   < "$script_dir/audit-service-smoke.mjs"
 
+# Verify the actual independently deployed receiver/worker/query path as well.
+"${compose[@]}" exec -T api node --input-type=module - \
+  < "$script_dir/audit-deployment-smoke.mjs"
+"${compose[@]}" exec -T audit node --input-type=module - \
+  < "$script_dir/audit-isolation-smoke.mjs"
+"${compose[@]}" exec -T audit-worker node -e '
+  const assert = require("node:assert/strict");
+  for (const name of ["JWT_ACCESS_SECRET", "AUDIT_API_KEY", "AUDIT_MONGO_URI", "AUDIT_DB_PASSWORD", "AUDIT_MIGRATION_PASSWORD"])
+    assert.equal(process.env[name], undefined);
+'
+
 # Verify the deployed worker's actual heartbeat/backlog health, not a second
 # one-shot worker that could hide a stopped or broken long-running service.
 "${compose[@]}" exec -T audit-worker node scripts/audit-status.js --check
@@ -106,7 +131,8 @@ if [[ "$browser_tests" == true ]]; then
   # Browser outage tests control only this disposable project's worker. No
   # production HTTP route or application credential grants process control.
   WORKSPHERE_E2E_AUDIT_WORKER="$("${compose[@]}" ps --quiet audit-worker)"
-  export WORKSPHERE_E2E_AUDIT_WORKER
+  WORKSPHERE_E2E_AUDIT_SERVICE="$("${compose[@]}" ps --quiet audit)"
+  export WORKSPHERE_E2E_AUDIT_WORKER WORKSPHERE_E2E_AUDIT_SERVICE
   # CI uses preinstalled browser libraries; local host runs retain the existing path.
   if [[ "${WORKSPHERE_E2E_RUNNER:-host}" == "container" ]]; then
     bash "$script_dir/run-browser-tests.sh"

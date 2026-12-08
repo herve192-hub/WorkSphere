@@ -57,5 +57,6 @@ RUN tar -xzf /tmp/js-yaml.tgz --strip-components=1 -C /opt/js-yaml package/dist/
     && rm /tmp/js-yaml.tgz
 COPY --from=tools /out/gosu /usr/local/bin/gosu
 COPY --from=tools /out/bsondump /out/mongodump /out/mongoexport /out/mongofiles /out/mongoimport /out/mongorestore /out/mongostat /out/mongotop /usr/bin/
+COPY --chmod=555 audit-entrypoint.sh /usr/local/bin/audit-entrypoint.sh
 # Match the upstream data-volume UID/GID while running mongod without root.
 USER mongodb

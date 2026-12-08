@@ -73,8 +73,8 @@ independent Audit deployment is iteration 3.
 ## Iteration 3: independent Audit service
 
 Extract Audit through the following focused PRs. The storage boundary, private
-runtime, opt-in remote worker delivery, and opt-in API query forwarding are
-implemented; deployment and retained-history cutover remain separate steps.
+runtime, remote delivery, compatible query forwarding, and independent Compose
+deployment are implemented. Existing deployments use the verified offline cutover.
 
 1. **Explicit Audit storage boundary** (completed): consumer and query factories
    accept their own native MongoDB database. Shared collection/index definitions
@@ -93,19 +93,20 @@ implemented; deployment and retained-history cutover remain separate steps.
    and validates acknowledgment identity before settling intent. Receiver retry
    hints feed durable backoff. Scoped database and real-process tests prove outages,
    lost acknowledgments, crashes, and restarts preserve intent and deduplicate
-   history without local fallback. Compose remains local until query/history cutover.
-4. **Compatible API query forwarding** (this PR): opt-in HTTP queries retain browser
+   history without local fallback.
+4. **Compatible API query forwarding** (completed): opt-in HTTP queries retain browser
    paths, filters, response shapes, and live session/role authorization. Each read
    signs the current authorized identity with the API-only service key. Deadlines,
    decoded-response limits, cancellation, public-field projection, and sanitized
    dependency failures bound remote work without retries or local fallback. Scoped
    database and separate-process tests prove compatibility, revoked/downgraded
    access, outages/recovery, and no API access to Audit's private database.
-5. **Private datastore and deployment cutover**: deploy Audit with scoped database
-   credentials, preserve and verify all legacy history and delivery identities,
-   and switch Compose/CI/browser workflows to the independent runtime. Document
-   controlled cutover, recovery, and rollback. No step may silently reset history,
-   resource sequences, event IDs, or deduplication state.
+5. **Private datastore and deployment cutover** (this PR): Compose/CI/browser stacks
+   use the private runtime and an authenticated Audit database on isolated networks.
+   An explicit offline copy retains full BSON records, history/delivery identities,
+   and source state; digest/record verification and a startup checkpoint gate prevent
+   empty-history activation. Restart/conflict/source-change/rollback tests preserve
+   history and counters. See [controlled cutover and recovery](audit-cutover.md).
 
 The iteration is complete after independent ingestion and queries, authenticated
 calls, private data access, retained-history migration, and deployment/outage

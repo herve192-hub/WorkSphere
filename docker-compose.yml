@@ -1,6 +1,8 @@
+# Use --env-file backend/.env; explicit maps keep credentials within each runtime.
 services:
   mongo:
     build: ./containers/mongo
+    networks: [business]
     command: ["mongod", "--replSet", "rs0", "--bind_ip_all"]
     volumes:
       - worksphere-data:/data/db
@@ -9,18 +11,81 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+  audit-mongo:
+    build: ./containers/mongo
+    entrypoint: ["bash", "/usr/local/bin/audit-entrypoint.sh"]
+    networks: [audit-db]
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: audit-root
+      MONGO_INITDB_ROOT_PASSWORD: ${AUDIT_DB_ROOT_PASSWORD:?Configure backend/.env}
+      MONGO_INITDB_DATABASE: worksphere_audit
+      AUDIT_DB_PASSWORD: ${AUDIT_DB_PASSWORD:?Configure backend/.env}
+      AUDIT_MIGRATION_PASSWORD: ${AUDIT_MIGRATION_PASSWORD:?Configure backend/.env}
+      AUDIT_DB_REPLICA_KEY: ${AUDIT_DB_REPLICA_KEY:?Configure backend/.env}
+    volumes:
+      - worksphere-audit-data:/data/db
+      - ./containers/mongo/audit-init.js:/docker-entrypoint-initdb.d/10-audit-users.js:ro
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "if (!db.getSiblingDB('admin').auth(process.env.MONGO_INITDB_ROOT_USERNAME, process.env.MONGO_INITDB_ROOT_PASSWORD)) quit(1); try { rs.status(); } catch (e) { if (e.codeName !== 'NotYetInitialized') throw e; rs.initiate({ _id: 'audit-rs', members: [{ _id: 0, host: 'audit-mongo:27017' }] }); } if (!db.hello().isWritablePrimary) quit(1);"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+  # This maintenance client can see both stores. Existing history blocks startup
+  # until an offline copy verifies; only genuinely empty databases auto-bootstrap.
+  audit-cutover-check:
+    build: ./backend
+    command: ["node", "scripts/migrate-audit-history.js", "--check", "--bootstrap-empty"]
+    networks: [business, audit-db]
+    environment:
+      AUDIT_LEGACY_MONGO_URI: mongodb://mongo:27017/worksphere?replicaSet=rs0
+      AUDIT_MIGRATION_MONGO_URI: mongodb://audit-migration:${AUDIT_MIGRATION_PASSWORD:?Configure backend/.env}@audit-mongo:27017/worksphere_audit?authSource=worksphere_audit&replicaSet=audit-rs
+    depends_on:
+      mongo:
+        condition: service_healthy
+      audit-mongo:
+        condition: service_healthy
+  audit:
+    build: ./backend
+    command: ["node", "scripts/audit-service.js"]
+    init: true
+    stop_grace_period: 20s
+    networks: [audit-http, audit-db]
+    environment:
+      AUDIT_MONGO_URI: mongodb://audit-runtime:${AUDIT_DB_PASSWORD:?Configure backend/.env}@audit-mongo:27017/worksphere_audit?authSource=worksphere_audit&replicaSet=audit-rs
+      AUDIT_HOST: 0.0.0.0
+      AUDIT_PORT: 5001
+      AUDIT_EMPLOYEES_KEY: ${AUDIT_EMPLOYEES_KEY:?Configure backend/.env}
+      AUDIT_IDENTITY_KEY: ${AUDIT_IDENTITY_KEY:?Configure backend/.env}
+      AUDIT_API_KEY: ${AUDIT_API_KEY:?Configure backend/.env}
+    depends_on:
+      audit-cutover-check:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5001/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
   api:
     build: ./backend
-    env_file: ./backend/.env
+    networks: [default, business, audit-http]
     environment:
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Configure backend/.env}
       MONGO_URI: mongodb://mongo:27017/worksphere?replicaSet=rs0
       CLIENT_ORIGIN: http://localhost:3000
       NODE_ENV: development
       PORT: 5000
+      AUDIT_DELIVERY_MODE: async
+      AUDIT_QUERY_TRANSPORT: http
+      AUDIT_SERVICE_URL: http://audit:5001
+      AUDIT_API_KEY: ${AUDIT_API_KEY:?Configure backend/.env}
     ports:
       - "127.0.0.1:5000:5000"
     depends_on:
       mongo:
+        condition: service_healthy
+      audit:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
@@ -40,14 +105,22 @@ services:
         condition: service_healthy
   audit-worker:
     build: ./backend
+    networks: [business, audit-http]
     command: ["node", "scripts/audit-worker.js"]
     init: true
     restart: unless-stopped
     stop_grace_period: 20s
     environment:
       MONGO_URI: mongodb://mongo:27017/worksphere?replicaSet=rs0
+      AUDIT_DELIVERY_MODE: async
+      AUDIT_WORKER_TRANSPORT: http
+      AUDIT_SERVICE_URL: http://audit:5001
+      AUDIT_EMPLOYEES_KEY: ${AUDIT_EMPLOYEES_KEY:?Configure backend/.env}
+      AUDIT_IDENTITY_KEY: ${AUDIT_IDENTITY_KEY:?Configure backend/.env}
     depends_on:
       mongo:
+        condition: service_healthy
+      audit:
         condition: service_healthy
     # Worker health does not gate API readiness: business writes retain durable
     # intent during receiver outages while operations reports delayed visibility.
@@ -59,3 +132,11 @@ services:
       start_period: 10s
 volumes:
   worksphere-data:
+  worksphere-audit-data:
+networks:
+  business:
+    internal: true
+  audit-http:
+    internal: true
+  audit-db:
+    internal: true

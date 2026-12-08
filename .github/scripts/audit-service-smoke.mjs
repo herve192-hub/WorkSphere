@@ -17,7 +17,7 @@ mongoUri.pathname = "/worksphere_audit_smoke";
 // The existing built image must contain this independent runtime and all its
 // production dependencies. No service receives the browser signing credential.
 const child = spawn(process.execPath, ["scripts/audit-service.js"], { env: {
-  ...process.env, JWT_ACCESS_SECRET: "", AUDIT_MONGO_URI: mongoUri.href,
+  AUDIT_MONGO_URI: mongoUri.href,
   AUDIT_SERVICE_KEYS: JSON.stringify(keys), AUDIT_HOST: "127.0.0.1", AUDIT_PORT: "0",
 }, stdio: ["ignore", "pipe", "pipe"] });
 let output = "", startupTimer;
@@ -84,7 +84,7 @@ try {
       } finally { await session.endSession(); }
     }
     const { stdout, stderr } = await promisify(execFile)(process.execPath, ["scripts/audit-worker.js", "--once"], {
-      env: { ...process.env, MONGO_URI: businessUri.href, JWT_ACCESS_SECRET: "", AUDIT_DELIVERY_MODE: "async",
+      env: { MONGO_URI: businessUri.href, AUDIT_DELIVERY_MODE: "async",
         AUDIT_WORKER_TRANSPORT: "http", AUDIT_SERVICE_URL: endpoint,
         AUDIT_EMPLOYEES_KEY: keys.employees, AUDIT_IDENTITY_KEY: keys.identity }, timeout: 20000,
     });

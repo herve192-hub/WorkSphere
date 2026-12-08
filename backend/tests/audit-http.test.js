@@ -126,6 +126,10 @@ after(async () => {
 test("private Audit configuration rejects missing, reused, placeholder, and browser credentials", () => {
   const valid = { AUDIT_MONGO_URI: uri("audit-http", servicePassword), AUDIT_SERVICE_KEYS: JSON.stringify(keys) };
   assert.equal(loadAuditServiceConfig(valid).host, "127.0.0.1");
+  const separated = { AUDIT_MONGO_URI: valid.AUDIT_MONGO_URI, AUDIT_EMPLOYEES_KEY: keys.employees,
+    AUDIT_IDENTITY_KEY: keys.identity, AUDIT_API_KEY: keys.api };
+  assert.deepEqual(loadAuditServiceConfig(separated).keys, keys);
+  assert.throws(() => loadAuditServiceConfig({ ...separated, AUDIT_SERVICE_KEYS: "invalid" }));
   for (const overrides of [
     { AUDIT_MONGO_URI: undefined, MONGO_URI: valid.AUDIT_MONGO_URI }, { AUDIT_SERVICE_KEYS: "invalid" },
     { AUDIT_SERVICE_KEYS: JSON.stringify({ ...keys, api: keys.employees }) }, { AUDIT_SERVICE_KEYS: JSON.stringify({ ...keys, extra: keys.api }) },

@@ -11,6 +11,7 @@
     "dev": "node --watch server.js",
     "migrate:names": "node scripts/migrate-names.js",
     "migrate:employee-numbers": "node scripts/migrate-employee-numbers.js",
+    "migrate:audit-history": "node scripts/migrate-audit-history.js",
     "audit:worker": "node scripts/audit-worker.js",
     "audit:service": "node scripts/audit-service.js",
     "audit:status": "node scripts/audit-status.js",

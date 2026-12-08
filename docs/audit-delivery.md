@@ -23,13 +23,14 @@ backlog drain. Idle means no eligible stream head; backoff, active leases, and f
 heads may still exist. A retry/failure/lost lease or storage error makes `--once`
 exit nonzero. The continuous worker keeps serving other streams and logs the result.
 
-`docker compose up --build` now starts a dedicated `audit-worker` service using
-the same pinned backend image, database URI, and non-root runtime. It depends only
-on MongoDB health, restarts unless explicitly stopped, and has a 20-second shutdown
-grace period. It receives no API JWT secret or published HTTP port. Check it with:
+`docker compose --env-file backend/.env up --build` starts the HTTP worker using
+the pinned backend image and producer database. Startup waits for the verified
+cutover gate and private Audit readiness. The worker restarts unless explicitly
+stopped, has a 20-second shutdown grace period, and receives only producer keys;
+it has no browser/query key, Audit database password, or published port. Check it with:
 
 ```sh
-docker compose exec audit-worker node scripts/audit-status.js --check
+docker compose --env-file backend/.env exec audit-worker node scripts/audit-status.js --check
 ```
 
 The worker owns its MongoClient, verifies the topology, and explicitly initializes
@@ -97,12 +98,11 @@ backoff when necessary, even beyond its ordinary cap. Invalid/past hints use nor
 backoff. Waiting happens through stored `availableAt`, leaving other streams and
 producers eligible; there is no sleeping inside a claim or transaction.
 
-**This is opt-in infrastructure for the next cutover PRs.** Compose still runs
-local delivery and queries by default. The API can separately opt into
-[authenticated query forwarding](audit-service.md#api-query-forwarding). Do not
-switch an existing deployment to a fresh Audit database until retained history and
-delivery identities are migrated/verified and API query forwarding is configured.
-Reverting worker transport alone is not a cross-database rollback plan.
+Compose/CI use HTTP delivery and [authenticated query forwarding](audit-service.md#api-query-forwarding).
+Standalone npm processes retain local defaults. Existing history requires the
+[verified offline cutover](audit-cutover.md) before startup; an empty Audit
+database is not a substitute for retained history. Rollback requires the reverse
+copy before selecting local adapters, preserving post-cutover IDs and replay state.
 
 ## Claims, stream ordering, and leases
 
@@ -256,14 +256,13 @@ and scale capacity rather than treating HTTP process liveness as audit delivery.
    insertion and unknown acknowledgments are deduplicated. For `FAILED` heads,
    investigate the safe failure code, restore the dependency, and explicitly replay
    the affected event as described above. Later events in that stream remain blocked.
-3. To restore immediate visibility, set `AUDIT_DELIVERY_MODE=sync` in API process
-   configuration (`backend/.env` for local Compose) and restart/recreate API instances.
-   With Compose, recreate the API to reload its environment file:
-   `docker compose up --detach --no-deps --force-recreate api`.
+3. For standalone, colocated history only, `AUDIT_DELIVERY_MODE=sync` can restore
+   immediate visibility after restarting API instances. The private Compose
+   deployment requires async mode and [offline reverse-copy rollback](audit-cutover.md).
    Keep the worker running to drain older intent. Rolling async/sync instances are
    safe because both paths reuse event IDs. The rollback path requires history
    storage to be available and again fails writes if immediate insertion fails.
-   Clearing the override returns to async; invalid/empty mode values fail API startup.
+   Clearing the standalone override returns to async; invalid/empty modes fail startup.
 4. **Retain all pending, in-flight, failed, and delivered envelopes, sequence counters,
    audit history, and delivery identities indefinitely in this implementation.** No
    automatic deletion, TTL, or bulk requeue touches them. This conservative policy

@@ -1,0 +1,23 @@
+# Use only after the offline reverse copy verifies; retain the private Audit volume.
+services:
+  api:
+    environment:
+      AUDIT_QUERY_TRANSPORT: local
+      AUDIT_API_KEY: ""
+    depends_on: !override
+      mongo:
+        condition: service_healthy
+  audit-worker:
+    environment:
+      AUDIT_WORKER_TRANSPORT: local
+      AUDIT_EMPLOYEES_KEY: ""
+      AUDIT_IDENTITY_KEY: ""
+    depends_on: !override
+      mongo:
+        condition: service_healthy
+  audit:
+    profiles: [private-audit]
+  audit-mongo:
+    profiles: [private-audit]
+  audit-cutover-check:
+    profiles: [private-audit]
