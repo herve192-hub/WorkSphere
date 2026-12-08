@@ -21,13 +21,26 @@ ENV REACT_APP_API_URL=${REACT_APP_API_URL}
 RUN npm run build
 
 # Stage 2: Serve the React application with a lightweight web server ...
-FROM nginx:1.30.5-alpine3.24@sha256:0985e772fb9f729e6fa0980da05fca5d9c468e870eed43071545afa9d2e27d94
+FROM nginx:1.30.7-alpine3.24@sha256:caf4e1e032a20f9c3c5e28fc7f25ffd768ad8677b4975c54193075997b3a97e3
 
 # Security fixes from Alpine 3.24, pinned to reviewed stable package releases.
 # Alpine replaces superseded packages in its release repository. Validate pin
 # availability with a --no-cache build; cached layers can hide a removed release.
 RUN apk add --no-cache \
-    libexpat=2.9.0-r0 \
+    busybox=1.37.0-r32 \
+    busybox-binsh=1.37.0-r32 \
+    ssl_client=1.37.0-r32 \
+    libcrypto3=3.5.10-r0 \
+    libssl3=3.5.10-r0 \
+    musl=1.2.6-r3 \
+    musl-utils=1.2.6-r3 \
+    zlib=1.4-r0 \
+    brotli-libs=1.2.1-r0 \
+    curl=8.23.0-r0 \
+    libcurl=8.23.0-r0 \
+    libxml2=2.13.9-r5 \
+    libxslt=1.1.43-r4 \
+    libexpat=2.11.0-r0 \
     libx11=1.8.14-r0 \
     pcre2=10.49-r0 \
     tiff=4.7.2-r0

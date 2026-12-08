@@ -866,8 +866,11 @@ asynchronous audit delivery are implemented. Iteration 3 adds
 including signed service calls, shared request limits, and graceful shutdown.
 The worker supports opt-in authenticated HTTP delivery with validated
 acknowledgments, bounded requests, and durable retries; Compose retains local
-delivery until cutover. API query forwarding, independent deployment, and private
-datastore cutover follow in separate PRs.
+delivery until cutover. The API also supports opt-in authenticated
+[audit query forwarding](docs/audit-service.md#api-query-forwarding), preserving
+browser paths and live session/role checks with bounded requests and sanitized
+dependency failures. Independent deployment and verified retained-history/private
+datastore cutover follow in a separate PR.
 
 ### Auth Service
 
@@ -1566,7 +1569,7 @@ flowchart LR
         Frontend["Frontend source and lockfile"] --> WebInstall["Node 26.10.0 build stage: npm ci"]
         URL["Build argument: REACT_APP_API_URL"] --> Bundle["npm run build"]
         WebInstall --> Bundle
-        Bundle --> Nginx["Nginx 1.30.5 Alpine: static bundle and SPA fallback"]
+        Bundle --> Nginx["Nginx 1.30.7 Alpine: static bundle and SPA fallback"]
     end
     Browser["Local browser"] -->|"localhost:3000"| Nginx
     Browser -->|"localhost:5000/api/v1"| API

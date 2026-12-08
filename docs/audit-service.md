@@ -2,8 +2,8 @@
 
 Iteration 3 provides an explicit Audit database boundary and an independently
 runnable private HTTP service. The worker supports opt-in authenticated HTTP
-delivery; existing Compose deployment and API reads still use local adapters.
-Query forwarding and deployment/history cutover follow in
+delivery and the API supports opt-in authenticated query forwarding. Existing
+Compose deployment still uses local adapters. Deployment/history cutover follows in
 [the migration plan](microservices-migration.md).
 
 ## Start and configure the private runtime
@@ -87,6 +87,53 @@ original producer/event ID and accepts only a new `201` (`duplicate: false`) or
 an existing `200` (`duplicate: true`). It never follows redirects or creates local
 history on a failed remote call. See [worker configuration and recovery](audit-delivery.md#remote-http-delivery)
 for credentials, deadlines, retry hints, and the opt-in rollout constraint.
+
+## API query forwarding
+
+The browser continues to use `GET /api/v1/audit` and `GET /api/v1/audit/:id`.
+The API checks its own live session and current account role on every request;
+only `ADMIN` and `HR_MANAGER` reach the query adapter. It never accepts an actor
+or role assertion from browser headers or forwards browser cookies/access tokens.
+Each private request uses a fresh 60-second `api` token with the authorized
+account's canonical `actorId` and current role. Only the request ID is propagated
+for correlation; service response headers/cookies are not copied to the browser.
+
+| API variable | Contract |
+| --- | --- |
+| `AUDIT_QUERY_TRANSPORT` | `local` by default; set `http` to enable forwarding. Empty/unknown modes fail startup. |
+| `AUDIT_SERVICE_URL` | Required HTTP(S) origin in HTTP mode; no credentials, path, query, or fragment. Shared with the worker transport configuration. |
+| `AUDIT_API_KEY` | Match Audit's `api` key. At least 32 bytes, with no template placeholders; reject reuse of the browser secret or any supplied producer key. The API needs neither producer keys nor the complete `AUDIT_SERVICE_KEYS` object. |
+| `AUDIT_DELIVERY_MODE` | HTTP queries require `async`; synchronous history assumes colocated storage. |
+
+Configuration is validated before database connection. HTTP query mode neither
+registers the local history model nor initializes local history indexes. The API
+connects only to its business database using `MONGO_URI`; it needs no
+`AUDIT_MONGO_URI` or privileges on Audit's database. Identity and Employee still
+initialize and persist their own outboxes and sequence counters.
+
+The adapter validates browser filters/IDs before network access, preserves
+inclusive UTC dates and ordering/pagination, and propagates a verified missing
+event as the existing `404 AUDIT_NOT_FOUND`. Success bodies are validated and
+rebuilt from public fields, including nested actor/resource/change fields, so
+private delivery metadata cannot leak through a future service response.
+Successful browser responses use `Cache-Control: no-store`.
+
+One read has an eight-second deadline covering connection setup, headers, and
+the complete response body; browser disconnects cancel outstanding work. Decoded
+JSON is capped at 8 MiB, including chunked/compressed responses, accommodating a
+100-event page of maximum-sized envelopes. Redirects are rejected, TLS validation
+stays enabled, and the adapter performs no retries or local fallback. Network
+failures, deadlines, malformed/oversized responses, unknown missing endpoints,
+and dependency auth/rate/storage failures return a sanitized browser `503` using
+the shared API error envelope. They do not masquerade as browser session failures.
+Remote content, credentials, URLs, and native transport errors never enter the
+API error handler or its logs.
+
+**Forwarding remains opt-in.** Compose and browser CI still use local queries.
+Before changing an existing deployment, preserve and verify retained history and
+delivery identities in the destination, then coordinate producer delivery and
+query routing. A fresh database or a query flag alone is not a migration or
+rollback plan. The controlled deployment/history cutover is the next PR.
 
 ## Request limits and shutdown
 
@@ -193,5 +240,5 @@ Producer outboxes and sequence counters stay with their business domains.
 outbox intent, and immediate history. It cannot serve as a cross-database or
 cross-service atomic rollback path. HTTP worker configuration therefore requires
 `AUDIT_DELIVERY_MODE=async`; keep the API in async mode as well during a remote
-rollout. Production cutover still needs query forwarding and verified history
-migration before removing the monolith's Audit database access.
+rollout. Production cutover still needs coordinated deployment and verified history
+migration before switching the existing local adapters.

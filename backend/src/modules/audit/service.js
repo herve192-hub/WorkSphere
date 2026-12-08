@@ -1,5 +1,4 @@
 const mongoose = require("mongoose");
-const AuditEvent = require("./AuditEvent");
 const { auditDocument } = require("./document");
 const { createAuditReader, queryOptions } = require("./reader");
 
@@ -13,7 +12,9 @@ const { createAuditReader, queryOptions } = require("./reader");
 async function appendEnvelope(input, { producer, session } = {}) {
   if (!session?.inTransaction() || session.client !== mongoose.connection.getClient())
     throw new TypeError("Immediate audit history requires an active transaction from the audit database client.");
-  const [event] = await AuditEvent.create([auditDocument(input, producer)], { session });
+  // Loading a Mongoose model can auto-create its collection on connection. HTTP
+  // query mode must never register local history merely by importing this module.
+  const [event] = await require("./AuditEvent").create([auditDocument(input, producer)], { session });
   return event;
 }
 

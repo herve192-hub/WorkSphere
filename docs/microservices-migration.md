@@ -73,8 +73,8 @@ independent Audit deployment is iteration 3.
 ## Iteration 3: independent Audit service
 
 Extract Audit through the following focused PRs. The storage boundary, private
-runtime, and opt-in remote worker delivery are implemented; API query forwarding,
-deployment, and retained-history cutover remain separate steps.
+runtime, opt-in remote worker delivery, and opt-in API query forwarding are
+implemented; deployment and retained-history cutover remain separate steps.
 
 1. **Explicit Audit storage boundary** (completed): consumer and query factories
    accept their own native MongoDB database. Shared collection/index definitions
@@ -88,15 +88,19 @@ deployment, and retained-history cutover remain separate steps.
    shutdown. Browser cookies and session storage stay at the API boundary. Two
    real HTTP processes prove authenticated isolation, deduplication, shared budgets,
    and restart/replay; production container smoke verifies the standalone entry point.
-3. **Remote worker delivery** (this PR): opt-in HTTP delivery signs each request
+3. **Remote worker delivery** (completed): opt-in HTTP delivery signs each request
    with a producer-specific credential, bounds time/response size, rejects redirects,
    and validates acknowledgment identity before settling intent. Receiver retry
    hints feed durable backoff. Scoped database and real-process tests prove outages,
    lost acknowledgments, crashes, and restarts preserve intent and deduplicate
    history without local fallback. Compose remains local until query/history cutover.
-4. **Compatible API query forwarding**: retain browser paths and live session/role
-   authorization while forwarding authorized reads to Audit. Bound network work,
-   sanitize failures, and avoid granting the API access to Audit's private database.
+4. **Compatible API query forwarding** (this PR): opt-in HTTP queries retain browser
+   paths, filters, response shapes, and live session/role authorization. Each read
+   signs the current authorized identity with the API-only service key. Deadlines,
+   decoded-response limits, cancellation, public-field projection, and sanitized
+   dependency failures bound remote work without retries or local fallback. Scoped
+   database and separate-process tests prove compatibility, revoked/downgraded
+   access, outages/recovery, and no API access to Audit's private database.
 5. **Private datastore and deployment cutover**: deploy Audit with scoped database
    credentials, preserve and verify all legacy history and delivery identities,
    and switch Compose/CI/browser workflows to the independent runtime. Document

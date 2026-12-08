@@ -4,6 +4,12 @@ const AppError = require("../../utils/AppError");
 const { AUDIT_COLLECTION } = require("./storage");
 const OBJECT_ID = /^[a-f0-9]{24}$/i;
 
+/** Keep malformed IDs out of both database filters and private HTTP paths. */
+function validateAuditId(id) {
+  if (typeof id !== "string" || !OBJECT_ID.test(id)) throw new AppError(400, "INVALID_AUDIT_ID", "Invalid audit ID.");
+  return id;
+}
+
 /** Validate the public query contract before constructing any MongoDB filters. */
 function queryOptions(query = {}) {
   const options = { page: 1, limit: 20 };
@@ -95,7 +101,7 @@ function createAuditReader(db) {
       return { data: data.map(publicEvent), pagination: { page, limit, totalItems, totalPages: Math.ceil(totalItems / limit) } };
     },
     async getEvent(id) {
-      if (typeof id !== "string" || !OBJECT_ID.test(id)) throw new AppError(400, "INVALID_AUDIT_ID", "Invalid audit ID.");
+      validateAuditId(id);
       const event = await events.findOne({ _id: new ObjectId(id) }, { ...readOptions, projection });
       if (!event) throw new AppError(404, "AUDIT_NOT_FOUND", "Audit event not found.");
       return publicEvent(event);
@@ -103,4 +109,4 @@ function createAuditReader(db) {
   };
 }
 
-module.exports = { createAuditReader, queryOptions };
+module.exports = { createAuditReader, queryOptions, validateAuditId };

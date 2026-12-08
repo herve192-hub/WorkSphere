@@ -84,7 +84,15 @@ outages, lost responses, deadlines, redirects, retry hints, conflicts, competing
 workers, crash recovery, and active-request shutdown. Container smoke launches the
 actual HTTP worker for both producers against another disposable producer database
 and verifies that it creates no local Audit history. Compose remains on local
-delivery until query forwarding and retained-history cutover are ready.
+delivery until retained-history/deployment cutover is ready.
+Query-forwarding tests launch an API and private Audit runtime against separately
+scoped databases. They verify compatible filters/pagination, live session and role
+checks, API-only identity assertions, no browser credential forwarding or local
+history initialization/fallback, dependency outages with continued business writes,
+restart recovery, response projections, redirects, decoded-body limits/deadlines,
+and cancellation when the browser disconnects. The new test file is discovered by
+the existing integration job. Compose/browser workflows keep local queries until
+the controlled cutover.
 Browser regressions stop/restart the isolated stack's actual worker and observe
 automatic history refresh after successful outage-time writes in all browsers.
 Only the verification harness supplies `WORKSPHERE_E2E_AUDIT_WORKER`; process control
@@ -180,6 +188,14 @@ Trivy configuration and image jobs also render their saved JSON reports as
 tables in the job log before returning the scanner's original exit status. The
 JSON artifacts retain full details; scanner/report errors still block CI.
 
+Secret scanning also prints only each finding's file, line, rule, and original
+commit, then retains the scanner's failing exit status. Match/Secret fields and
+source excerpts are never printed. The exact invalid API-key placeholder in
+`backend/tests/audit-query-forwarding.test.js` is allowlisted only in that file;
+it is a rejection-test fixture already present in Git history. Other values in
+the file remain scanned. Fixing a full-history false positive requires the
+reviewed exact fixture exception, not just editing its latest source occurrence.
+
 The workflow uses commit-pinned GitHub Actions. CLI security tools are downloaded
 from their official release URLs and verified against the checked-in SHA-256
 hashes in `.github/security/tools.json`; no unpinned install script is executed.
@@ -206,7 +222,7 @@ or prevent someone from forcing files into Git.
 ## Stable version pins
 
 All workflows use the explicit `ubuntu-24.04` runner release. Node.js is pinned
-to `26.10.0` in `.nvmrc`; the Node Docker build/runtime variants, Nginx `1.30.5`
+to `26.10.0` in `.nvmrc`; the Node Docker build/runtime variants, Nginx `1.30.7`
 (the [stable release](https://nginx.org/en/download.html)), and MongoDB `7.0.45`
 also have immutable image digests. Compose and the MongoDB security job build
 the same patched image from `containers/mongo/Dockerfile`. All image scan jobs
@@ -240,17 +256,33 @@ patched. The backend still pins `proxy-addr` to `2.0.8` through an exact overrid
 to resolve its [critical advisory](https://github.com/advisories/GHSA-jqcg-44mw-7w3h).
 Continue scanning the complete lockfiles, including build/test dependencies;
 new advisories must fail CI until reviewed and remediated.
-The complete migrated frontend lockfile reported zero vulnerabilities at local
-validation; this includes development, lint, build, and test dependencies.
+The migrated frontend lockfile initially reported zero vulnerabilities across
+runtime, lint, build, and test dependencies. The December 7 security review clears
+all high/critical dependency findings; five moderate frontend lint-tool findings
+through minimatch remain for a coordinated ESLint/tooling update. They remain
+visible in the complete audit report and are below the current blocking threshold.
 These automated scans complement the auth/authorization/CSRF regression tests;
 they do not replace a manual security review or authenticated penetration test.
 
-The backend test toolchain's transitive `follow-redirects` dependency is locked
-to `1.16.1`. This compatible patch fixes the credential-header disclosure issues
+The backend and frontend toolchains' transitive `follow-redirects` dependency is
+locked to `1.16.3`. This compatible release fixes credential-header disclosure issues
 in [GHSA-q3jh-wrc6-jgq8](https://github.com/advisories/GHSA-q3jh-wrc6-jgq8) and
-[GHSA-8r9p-f939-6h3c](https://github.com/advisories/GHSA-8r9p-f939-6h3c).
+[GHSA-8r9p-f939-6h3c](https://github.com/advisories/GHSA-8r9p-f939-6h3c), plus
+[GHSA-mrwp-f3q8-3g9p](https://github.com/advisories/GHSA-mrwp-f3q8-3g9p).
 The version and integrity hash were verified against the official npm registry;
 the complete lockfile audit remains blocking, including development dependencies.
+
+The API pins Mongoose `8.24.10` for the inherited-property, sanitizeFilter, and
+sanitizeProjection advisories (`CVE-2026-125117`, `CVE-2026-125119`, and
+`CVE-2026-142596`). The exact `body-parser=2.4.0` override patches the decompression
+error denial of service (`CVE-2026-111181`) while retaining Express 5's supported
+dependency range. Both versions and their integrity hashes were verified against
+the official npm registry before regenerating the lockfile. Backend/OpenAPI and
+private-service regressions cover the updated parser/storage dependencies.
+Compatible toolchain lockfile updates also patch Undici (`8.14.1`), backend
+fast-uri (`3.1.9`), and frontend cross-spawn (`7.1.2`). React Router DOM is pinned
+to `7.18.5` for its route-manifest/deserializer advisories. Direct dependencies
+remain exact, and upstream compatibility ranges stay in lockfile metadata.
 
 Runtime image gates scan OS packages and installed application dependencies,
 including unfixed advisories. Findings are remediated in the deployed image.
@@ -270,8 +302,18 @@ and listens on container port `8080`. Compose port mappings, health checks, and
 smoke checks use that port. Container verification also checks that both the
 configured runtime user and Nginx master process have non-zero user IDs.
 
-The Nginx runtime also installs exact Alpine 3.24 security package releases:
-`libexpat=2.9.0-r0`, `libx11=1.8.14-r0`, `pcre2=10.49-r0`, and
+Both Alpine runtimes install exact releases of BusyBox (`1.37.0-r32`),
+OpenSSL libraries (`3.5.10-r0`), musl (`1.2.6-r3`), and zlib (`1.4-r0`), including
+their shipped companion packages. These patch the image findings for
+`CVE-2026-140044`, `CVE-2026-107494`, `CVE-2026-124709`, `CVE-2026-107891`, and
+`CVE-2026-85091`. Availability is verified against Alpine's official signed 3.24
+indexes during fresh builds; base image digests remain pinned.
+
+The Nginx runtime uses the officially verified `1.30.7-alpine3.24` tag and its
+immutable manifest digest for the Nginx critical/high findings. It additionally
+pins brotli-libs (`1.2.1-r0`), curl/libcurl (`8.23.0-r0`), libxml2 (`2.13.9-r5`),
+and libxslt (`1.1.43-r4`) to patch the remaining image libraries. It also retains
+exact releases of `libexpat=2.11.0-r0`, `libx11=1.8.14-r0`, `pcre2=10.49-r0`, and
 `tiff=4.7.2-r0`. These address `CVE-2026-93990`, `CVE-2026-88806`,
 `CVE-2026-103111`, and `CVE-2026-4775` respectively. The
 Nginx image tag/digest stays pinned; package versions were verified against its
@@ -280,8 +322,8 @@ security updates. Full image scanning remains blocking for high/critical
 findings, including unfixed advisories.
 
 Alpine's release repositories replace superseded packages. The former
-`libexpat=2.8.5-r0` pin disappeared when `2.9.0-r0` was published, causing fresh
-GitHub container builds to fail while local builds reused a successful layer.
+libexpat pins (`2.8.5-r0`, then `2.9.0-r0`) disappeared as newer releases were
+published, causing fresh builds to fail while local builds reused successful layers.
 When reviewing package pin changes, verify availability against the base image's
 signed Alpine indexes and build the frontend with `docker build --pull --no-cache
 --build-arg CI=true --build-arg REACT_APP_API_URL=http://localhost:5000/api/v1
@@ -293,12 +335,36 @@ and signed release index before updating the exact pin.
 
 MongoDB stays on the 7.0 release line, using the official `7.0.45-jammy` image
 as its checksum-pinned base. Its bundled helper components are patched too:
-OpenSSL `libssl3=3.0.2-0ubuntu1.30`, compatible `js-yaml 3.15.2`, and `gosu 1.19`
+OpenSSL `libssl3=3.0.2-0ubuntu1.31`, compatible `js-yaml 3.15.2`, and `gosu 1.19`
 plus database tools `100.19.1` rebuilt with Go `1.26.10`. Database tools also use
-`golang.org/x/net v0.60.0`. Source archives and the Go builder have fixed
+`golang.org/x/net v0.62.0`. Source archives and the Go builder have fixed
 checksums/digests; module downloads are checked against upstream Go checksums.
 The database tools retain the upstream Kerberos build tags. Build dependencies
 and source archives stay in the builder stage.
+
+The MongoDB runtime also pins `apt` and `libapt-pkg6.0` to
+`2.4.15ubuntu0.1` for [CVE-2026-109518](https://ubuntu.com/security/CVE-2026-109518)
+and `libbrotli1` to `1.0.9-2ubuntu0.1` for
+[CVE-2026-111497](https://ubuntu.com/security/CVE-2026-111497). Availability is
+verified in the pinned base image after refreshing Ubuntu's signed Jammy indexes.
+APT retries are disabled while installing the APT fix because the old client's
+hard-link vulnerability requires retries. The retained package manager is patched
+alongside its runtime libraries, with exact releases rather than a blanket upgrade.
+
+`x/net v0.62.0` addresses
+[CVE-2026-78661 / GO-2026-6860](https://pkg.go.dev/vuln/GO-2026-6860). The version,
+Go compatibility, and module/archive checksums were verified with the official Go
+proxy and checksum database. All eight database tools are rebuilt; the build checks
+each binary's embedded `x/net` version before copying it into the runtime. A source
+or checksum edit alone does not establish which version a shipped executable uses.
+Trivy still scans every shipped binary, and the disposable container checks exercise
+the tools and a real backup/restore round trip.
+
+Ubuntu's signed Jammy indexes also replace superseded security packages: the
+former `libssl3=3.0.2-0ubuntu1.30` pin no longer resolves. The replacement was
+verified with `apt-cache policy` inside the checksum-pinned MongoDB base after
+`apt-get update`. Keep it exact and validate the complete disposable stack;
+a successful standalone web build cannot detect a later MongoDB build failure.
 
 Go `1.26.10` fixes the embedded `crypto/x509` vulnerability
 [`CVE-2026-111943` / `GO-2026-6809`](https://pkg.go.dev/vuln/GO-2026-6809).
