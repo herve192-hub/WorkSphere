@@ -97,7 +97,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           mkdir -p reports/security
-          gitleaks git --log-opts="--all" --config .gitleaks.toml --redact=100 --report-format=json --report-path=reports/security/gitleaks.json .
+          worksphere_gitleaks_status=0
+          gitleaks git --log-opts="--all" --config .gitleaks.toml --redact=100 --report-format=json --report-path=reports/security/gitleaks.json . || worksphere_gitleaks_status=$?
+          node .github/scripts/report-gitleaks.mjs reports/security/gitleaks.json
+          exit "$worksphere_gitleaks_status"
       - name: Upload redacted secret findings
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0

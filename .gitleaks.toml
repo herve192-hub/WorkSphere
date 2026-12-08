@@ -16,3 +16,9 @@ description = "Public browser fixture password used only in disposable CI databa
 condition = "AND"
 paths = ['''(^|/)frontend/e2e/fixtures\.json$''']
 regexes = ['''^WorkSphere browser test passphrase 2026!$''']
+
+[[allowlists]]
+description = "Invalid API-key placeholder used only by query configuration rejection tests"
+condition = "AND"
+paths = ['''(^|/)backend/tests/audit-query-forwarding\.test\.js$''']
+regexes = ['''^replace-with-an-api-secret-at-least-32-bytes$''']

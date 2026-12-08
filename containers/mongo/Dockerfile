@@ -35,8 +35,10 @@ RUN set -eu; \
     done
 
 FROM mongo:7.0.45-jammy@sha256:6200825c6ed5de8cd5df71403c3e73af6621c1479a0b35ac0c206047d8e418c4
+# Jammy's live indexes replace superseded security releases. Review this exact
+# pin against signed APT metadata and validate fresh builds before merging.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends libssl3=3.0.2-0ubuntu1.30 \
+    && apt-get install -y --no-install-recommends libssl3=3.0.2-0ubuntu1.31 \
     && rm -rf /var/lib/apt/lists/* \
     && install -d -o mongodb -g mongodb /home/mongodb
 ENV HOME=/home/mongodb \

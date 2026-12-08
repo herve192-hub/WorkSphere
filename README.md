@@ -1569,7 +1569,7 @@ flowchart LR
         Frontend["Frontend source and lockfile"] --> WebInstall["Node 26.10.0 build stage: npm ci"]
         URL["Build argument: REACT_APP_API_URL"] --> Bundle["npm run build"]
         WebInstall --> Bundle
-        Bundle --> Nginx["Nginx 1.30.5 Alpine: static bundle and SPA fallback"]
+        Bundle --> Nginx["Nginx 1.30.7 Alpine: static bundle and SPA fallback"]
     end
     Browser["Local browser"] -->|"localhost:3000"| Nginx
     Browser -->|"localhost:5000/api/v1"| API
