@@ -29,17 +29,20 @@ try {
       resource: { type: "EMPLOYEE", id: resource.toHexString(), label: "Deployment fixture" },
       changes: [], requestId: "deployed-audit-smoke" }, { session }), { writeConcern: { w: "majority" } });
   } finally { await session.endSession(); }
-  let result;
+  let result, deliveredCount = 0;
   for (let attempt = 0; attempt < 80; attempt++) {
     const response = await fetch(`http://127.0.0.1:5000/api/v1/audit?resourceId=${resource}`, { headers: { Cookie: cookie }, signal: AbortSignal.timeout(10000) });
     assert.equal(response.status, 200); result = await response.json();
-    if (result.pagination.totalItems === 1) break;
+    // Receiver history is visible before its HTTP acknowledgment is settled in
+    // business storage. Wait for both commits; observing history is not a receipt.
+    deliveredCount = await db.collection("employee_audit_outbox").countDocuments({ "event.resource.id": resource.toHexString(), status: "DELIVERED" });
+    if (result.pagination.totalItems === 1 && deliveredCount === 1) break;
     await new Promise((resolve) => setTimeout(resolve, 250));
   }
   assert.equal(result.pagination.totalItems, 1);
   assert.equal(result.data[0].requestId, "deployed-audit-smoke");
   assert.equal(result.data[0]._delivery, undefined);
-  assert.equal(await db.collection("employee_audit_outbox").countDocuments({ "event.resource.id": resource.toHexString(), status: "DELIVERED" }), 1);
+  assert.equal(deliveredCount, 1, "The worker must settle the visible event's delivery receipt within the polling budget.");
   assert.deepEqual(await db.collection("auditevents").find().sort({ _id: 1 }).toArray(), retainedLegacy);
   const isolated = new MongoClient("mongodb://audit-mongo:27017/worksphere_audit", { serverSelectionTimeoutMS: 1000, connectTimeoutMS: 500 });
   try { await assert.rejects(isolated.connect()); } finally { await isolated.close(); }
