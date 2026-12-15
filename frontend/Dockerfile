@@ -21,7 +21,7 @@ ENV REACT_APP_API_URL=${REACT_APP_API_URL}
 RUN npm run build
 
 # Stage 2: Serve the React application with a lightweight web server ...
-FROM nginx:1.30.7-alpine3.24@sha256:caf4e1e032a20f9c3c5e28fc7f25ffd768ad8677b4975c54193075997b3a97e3
+FROM nginx:1.30.8-alpine3.24@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
 
 # Security fixes from Alpine 3.24, pinned to reviewed stable package releases.
 # Alpine replaces superseded packages in its release repository. Validate pin
