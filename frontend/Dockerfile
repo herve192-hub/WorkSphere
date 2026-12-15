@@ -2,7 +2,7 @@
 # File: frontend/Dockerfile
 # 
 # Stage 1: Build the React application ...
-FROM node:26.10.0-trixie@sha256:9965105b7a4e201d7f07268402bb4971670592b46c9b9058cc643961199a1ab6 AS build
+FROM node:26.15.0-trixie@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff AS build
 
 
 WORKDIR /app
