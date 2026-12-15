@@ -37,7 +37,7 @@ RUN set -eu; \
         | grep -Eq '^[[:space:]]*dep[[:space:]]+golang[.]org/x/net[[:space:]]+v0[.]62[.]0([[:space:]]|$)'; \
     done
 
-FROM mongo:7.0.45-jammy@sha256:6200825c6ed5de8cd5df71403c3e73af6621c1479a0b35ac0c206047d8e418c4
+FROM mongo:7.0.50-jammy@sha256:2d752144818d9e988b667df92092ec05666cc4008d0ec5b6a0ff92ab241aec2c
 # Jammy's live indexes replace superseded security releases. Review these exact
 # pins against signed APT metadata and validate fresh builds before merging.
 # Disable retries while bootstrapping the APT fix for CVE-2026-109518.
