@@ -1,5 +1,5 @@
 # Go 1.26.10 fixes CVE-2026-111943 in the stdlib embedded in all nine helpers.
-FROM golang:1.26.10-bookworm@sha256:632dff7351799a5a9954a48dc06670ade72ee44e8c351cdc0e5a57af2fea21af AS tools
+FROM golang:1.27.5-bookworm@sha256:d4287285014a0f2664e06158c254c19ac707abbdc2120e66cf6a5b6b6d29ed8f AS tools
 ENV GOTOOLCHAIN=local
 # Retain the upstream database tools' Kerberos support.
 RUN apt-get update \
